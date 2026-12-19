@@ -153,25 +153,35 @@ def score_action_chunk(
     mu_n: dict[int, np.ndarray],
     joint_idx: list[int],
 ) -> float:
-    """Project predicted action chunk onto train-only (heavy - normal) direction.
+    """Project predicted relative action displacement (chunk[k] - chunk[0]) onto
+    train-only (heavy - normal) displacement direction.
+
+    Subtracting chunk[0] removes static grasp/session pose offsets (e.g., j4/j6)
+    and improves robustness to lifting-speed differences across sessions (e.g.,
+    heavy_dec18 vs. heavy_dec19). Works identically for any horizon (ACT 100, DP 32/64).
 
     Returns normalized score: +0.5 = heavy class mean, -0.5 = normal class mean, 0.0 = boundary.
-    Works identically for any action horizon (ACT ~100, DP ~16/64).
     """
+    dt0 = t_rel_ep - g0
+    if dt0 not in mu_h or dt0 not in mu_n or chunk.shape[0] < 2:
+        return 0.0
     num = 0.0
     den = 0.0
-    for k in range(chunk.shape[0]):
-        dt = (t_rel_ep - g0) + k
+    mh0 = mu_h[dt0][joint_idx]
+    mn0 = mu_n[dt0][joint_idx]
+    c0 = chunk[0, joint_idx]
+    for k in range(1, chunk.shape[0]):
+        dt = dt0 + k
         if dt not in mu_h or dt not in mu_n:
             continue
-        mh = mu_h[dt][joint_idx]
-        mn = mu_n[dt][joint_idx]
-        v = mh - mn
-        mid = 0.5 * (mh + mn)
+        dh = mu_h[dt][joint_idx] - mh0
+        dn = mu_n[dt][joint_idx] - mn0
+        v = dh - dn
+        mid = 0.5 * (dh + dn)
         vv = float(np.dot(v, v))
         if vv < 1e-8:
             continue
-        num += float(np.dot(chunk[k, joint_idx] - mid, v))
+        num += float(np.dot((chunk[k, joint_idx] - c0) - mid, v))
         den += vv
     if den < 1e-8:
         return 0.0
@@ -561,6 +571,7 @@ def main() -> None:
         "action_horizon": action_horizon,
         "eval_stride": args.eval_stride,
         "n_test_episodes": n_te,
+        "scoring_mode": "relative_displacement",
         "projection_joint_indices": joint_idx,
         "accuracy_at_branch": float(corr_br / max(n_te, 1)),
         "correct_at_branch": int(corr_br),

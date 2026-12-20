@@ -1,0 +1,14 @@
+[project]
+name = "imitac-box-experiments"
+version = "0.1.0"
+description = "Controlled LeRobot v0.7.1 ACT/Diffusion Policy experiments with and without tactile sensing"
+requires-python = ">=3.12"
+dependencies = [
+    "lerobot[dataset,diffusion,training]==0.7.1",
+    "datasets==5.2.0",
+    "av>=14.0",
+    "matplotlib",
+]
+
+[tool.uv]
+package = false

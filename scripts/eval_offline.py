@@ -49,7 +49,11 @@ def _parse_features(raw: dict[str, Any] | None) -> dict[str, PolicyFeature] | No
 
 
 def _build_policy_config_from_dict(pol_cfg: dict[str, Any], device: str) -> ACTConfig | DiffusionConfig:
-    """Construct ACTConfig/DiffusionConfig directly without draccus (avoids Python 3.14 typing bug)."""
+    """Construct ACTConfig/DiffusionConfig directly without draccus.
+
+    Workaround for a draccus typing error on Python 3.14 (`Dict[...] | None is not callable`).
+    Confirmed working with standard PreTrainedConfig.from_pretrained on Python 3.12.3.
+    """
     ptype = pol_cfg["type"]
     cls = ACTConfig if ptype == "act" else DiffusionConfig
     valid_fields = set(cls.__dataclass_fields__.keys())
@@ -215,6 +219,8 @@ def build_obs_dict(
         (override_state if (override_state is not None and k == n_obs_steps - 1) else frames_state[i])
         for k, i in enumerate(idxs)
     ]
+    # For n_obs_steps > 1 (DP), LeRobot's preprocessor treats (n_obs, ...) as a batch of size n_obs
+    # instead of unsqueezing dim 0, so add the batch dimension explicitly here.
     return {
         "observation.state": torch.from_numpy(np.stack(st_list, axis=0).astype(np.float32)).unsqueeze(0),
         "observation.images.scene": torch.stack([frames_img[i] for i in idxs], axis=0).unsqueeze(0),

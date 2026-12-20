@@ -2,6 +2,14 @@
 
 We're testing whether tactile feedback helps a robot learn a contact-rich task from human demonstrations. We'll train ACT and Diffusion Policy (DP) with and without touch, then compare task success rates under the same conditions.
 
+## Task demo
+
+The left Diana7 arm with a PaXini DexH13 hand grasps one of two visually identical boxes, lifts it, and holds it briefly. The **normal (lightweight)** box is set back down on the table, while the **heavier** box is placed into the white carton. Click a preview to open the full 30 FPS MP4.
+
+| Normal / lightweight box (set back down) | Heavier box (placed into carton) |
+| --- | --- |
+| [![Lightweight box demo](docs/videos/lightweight.gif)](docs/videos/lightweight.mp4) | [![Heavier box demo](docs/videos/heavy.gif)](docs/videos/heavy.mp4) |
+
 ## Team assignments
 
 | Person | Policy | Tactile input |

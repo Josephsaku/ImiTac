@@ -2,6 +2,19 @@
 
 Shared, reproducible setup for the 4 controlled imitation learning experiments on **`lerobot==0.7.1`**. Every run uses the same episodes, trimmed 30 FPS videos (`320×180`), 11-dim actions, and session splits (`splits.json`). Within each model family, **all hyperparameters are identical between `T` (tactile) and `N` (no tactile)** — only the dataset changes.
 
+## Get the code
+
+```bash
+git clone https://github.com/Josephsaku/ImiTac.git
+cd ImiTac
+git checkout policy-tactile-common
+```
+
+## Who runs what
+
+- **Training:** Mario launches **all 8 training runs** (4 variants × 2 folds) via the Slurm array script (`sbatch scripts/run_all_slurm.sh`).
+- **Evaluation:** Once checkpoints are ready, **each person runs offline evaluation for their own runs** (Andreas: `act_N`, Joesaku: `act_T`, Jonathan: `dp_N`, Mario: `dp_T`) and shares `results/<run_name>/eval_results.json`.
+
 ## Experiment Matrix
 
 | Owner | Run Prefix | Policy | Tactile | HF Dataset (`revision=v3.0`) | `state` / `action` |
@@ -23,10 +36,11 @@ Shared, reproducible setup for the 4 controlled imitation learning experiments o
 Checkout branch `policy-tactile-common` and define two shell shortcuts:
 
 ```bash
-TRAIN='uv run --no-project --with lerobot[dataset,diffusion,training]==0.7.1 --with av>=14.0 --with datasets==5.2.0 python -u'
-EVAL='uv run --no-project --with lerobot[dataset,diffusion,training]==0.7.1 --with av>=14.0 --with datasets==5.2.0 --with matplotlib python -u'
+TRAIN='uv run --no-project --python 3.12 --with lerobot[dataset,diffusion,training]==0.7.1 --with av>=14.0 --with datasets==5.2.0 python -u'
+EVAL='uv run --no-project --python 3.12 --with lerobot[dataset,diffusion,training]==0.7.1 --with av>=14.0 --with datasets==5.2.0 --with matplotlib python -u'
 ```
 
+- **Dataloader troubleshooting:** If the PyTorch dataloader crashes (e.g., multiprocessing/shared-memory errors), add `--num-workers 0` to the training command.
 - **Data source:** By default, scripts download the public datasets from Hugging Face. If you already have `processed/` locally, append `--local-data`.
 - **Metadata for evaluation:** `eval_offline.py` defaults to `--episodes-csv processed/episodes.csv`. If you do not have `processed/` locally, grab `extras/episodes.csv` from either HF dataset repo and pass `--episodes-csv path/to/episodes.csv`:
 
@@ -133,7 +147,7 @@ Once the `results/*/eval_results.json` files are collected in one folder:
 python3 scripts/merge_results.py --results-dir results --out-md results/summary.md --out-csv results/summary.csv
 ```
 
-- **Compare decision time only within a model family** (`act_T` vs. `act_N`, `dp_T` vs. `dp_N`). ACT (`chunk_size=100`, `n_obs_steps=1`) and Diffusion Policy (`n_action_steps=32`, `n_obs_steps=2`) have different prediction horizons and histories, so cross-family decision times are not directly comparable.
+- **Compare decision time only within a model family** (`act_T` vs. `act_N`, `dp_T` vs. `dp_N`). ACT (`chunk_size=100`, `n_obs_steps=1`) and Diffusion Policy (eval-only `dp_eval_horizon=63 = horizon - n_obs_steps + 1`, `n_obs_steps=2`; training keeps `n_action_steps=32`) have different prediction horizons and histories, so cross-family decision times are not directly comparable.
 - **Scoring method:** `eval_offline.py` projects predicted **relative displacements** (`chunk[k] - chunk[0]`) onto the train-only `(heavy - normal)` displacement direction (`scoring_mode: "relative_displacement"`), removing static grasp-pose offsets and improving robustness to speed differences across sessions.
 - **Evaluation metrics:** Decision accuracy at `branch_frame_rel`, decision time relative to `lift_start_rel`, action L1 per phase, and tactile perturbation flip rates (`swap_other_class`, `zero_tactile`, `class_mean_other`) for `T` runs only. Decision metrics strictly use observations `<= branch_frame_rel`.
 

@@ -76,15 +76,23 @@ def load_policy_and_processors(ckpt_dir: Path, device: str):
     if ptype not in ("act", "diffusion"):
         raise ValueError(f"Unsupported policy type in {cfg_file}: {ptype}")
     config_obj = _build_policy_config_from_dict(pol_cfg, device=device)
+    dp_eval_horizon: int | None = None
+    if ptype == "diffusion":
+        # Eval-only: expose the full predicted future horizon (training config untouched).
+        dp_eval_horizon = int(config_obj.horizon - config_obj.n_obs_steps + 1)
+        config_obj.n_action_steps = dp_eval_horizon
     policy_cls = ACTPolicy if ptype == "act" else DiffusionPolicy
     policy = policy_cls.from_pretrained(str(ckpt_dir), config=config_obj)
+    if ptype == "diffusion" and dp_eval_horizon is not None:
+        policy.config.n_action_steps = dp_eval_horizon
+        policy.diffusion.config.n_action_steps = dp_eval_horizon
     policy.to(device)
     policy.eval()
     pre, post = make_pre_post_processors(
         policy.config,
         pretrained_path=str(ckpt_dir),
     )
-    return policy, pre, post, ptype
+    return policy, pre, post, ptype, dp_eval_horizon
 
 
 def build_ep_index_map(ds: LeRobotDataset) -> dict[int, tuple[int, int]]:
@@ -264,7 +272,8 @@ def write_markdown_report(res: dict[str, Any], out_path: Path) -> None:
         "",
         f"- **Policy:** `{res['policy_type']}` · **Tactile:** `{res['tactile']}` · **Fold:** `{res['fold']}`",
         f"- **Checkpoint:** `{res['checkpoint']}`",
-        f"- **Horizon / n_obs_steps:** `{res['action_horizon']}` / `{res['n_obs_steps']}`",
+        f"- **Horizon / n_obs_steps:** `{res['action_horizon']}` / `{res['n_obs_steps']}`"
+        + (f" (`dp_eval_horizon={res['dp_eval_horizon']}`)" if res.get("dp_eval_horizon") is not None else ""),
         f"- **Test episodes:** `{res['n_test_episodes']}` (stride `{res['eval_stride']}`)",
         f"- **Selected arm joints for projection:** `{res['projection_joint_indices']}`",
         "",
@@ -350,9 +359,9 @@ def main() -> None:
     is_tactile = state_dim > 11
 
     print(f"Loading policy checkpoint {args.checkpoint} on {args.device}...")
-    policy, pre, post, ptype = load_policy_and_processors(args.checkpoint, args.device)
+    policy, pre, post, ptype, dp_eval_horizon = load_policy_and_processors(args.checkpoint, args.device)
     n_obs_steps = int(policy.config.n_obs_steps)
-    action_horizon = int(getattr(policy.config, "chunk_size", None) or getattr(policy.config, "horizon"))
+    action_horizon = int(dp_eval_horizon if dp_eval_horizon is not None else getattr(policy.config, "chunk_size", None) or getattr(policy.config, "horizon"))
 
     print("Computing train-only class means...")
     mu_act_h, mu_act_n, joint_idx, mu_tac_h, mu_tac_n = compute_train_class_means(
@@ -569,6 +578,7 @@ def main() -> None:
         "checkpoint": str(args.checkpoint),
         "n_obs_steps": n_obs_steps,
         "action_horizon": action_horizon,
+        "dp_eval_horizon": dp_eval_horizon,
         "eval_stride": args.eval_stride,
         "n_test_episodes": n_te,
         "scoring_mode": "relative_displacement",

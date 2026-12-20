@@ -243,24 +243,111 @@ def nearest_dict_vec(d: dict[int, np.ndarray], key: int) -> np.ndarray:
     return d[best_k]
 
 
+def compute_divergence_onset(
+    ds: LeRobotDataset,
+    ep_ranges: dict[int, tuple[int, int]],
+    ep_meta: dict[int, dict[str, Any]],
+    train_eps: list[int],
+    std_thresh: float = 1.0,
+    min_rad_diff: float = 0.03,
+    min_len: int = 5,
+    max_dt: int = 120,
+) -> dict[str, Any]:
+    """Find first frame offset dt >= 0 relative to lift_start_rel (on TRAIN episodes only)
+    where any dim of (observation.state[0:11] - state[lift_start_rel]) satisfies
+    |mu_h - mu_n| > std_thresh * pooled_std AND |mu_h - mu_n| >= min_rad_diff
+    for at least min_len consecutive frames.
+
+    Subtracting state[lift_start_rel] isolates post-liftoff trajectory divergence from
+    the static grasp-pose offset already present at grasp onset (raw state exceeds
+    1 pooled std at dt = 0 on both folds due to j4/j6/hand_logical_5).
+    """
+    state_names = ds.features["observation.state"]["names"][:11]
+    hf = ds.hf_dataset
+    buckets: dict[int, dict[int, list[np.ndarray]]] = {0: defaultdict(list), 1: defaultdict(list)}
+    for ep in train_eps:
+        f0, f1 = ep_ranges[ep]
+        lbl = int(ep_meta[ep]["label"])
+        lift = int(ep_meta[ep]["lift_start_rel"])
+        st = np.asarray(hf["observation.state"][f0:f1], dtype=np.float32)[:, :11]
+        s0 = st[lift]
+        for fi in range(lift, min(f1 - f0, lift + max_dt)):
+            buckets[lbl][fi - lift].append(st[fi] - s0)
+
+    hits: list[tuple[bool, list[str], float, float]] = []
+    for dt in range(max_dt):
+        if len(buckets[0][dt]) < 3 or len(buckets[1][dt]) < 3:
+            hits.append((False, [], 0.0, 0.0))
+            continue
+        a = np.vstack(buckets[1][dt])
+        b = np.vstack(buckets[0][dt])
+        va = np.var(a, axis=0, ddof=1)
+        vb = np.var(b, axis=0, ddof=1)
+        sp = np.sqrt(((len(a) - 1) * va + (len(b) - 1) * vb) / (len(a) + len(b) - 2))
+        diff = np.abs(a.mean(axis=0) - b.mean(axis=0))
+        d = np.divide(diff, np.maximum(sp, 1e-8))
+        mask = (d > std_thresh) & (diff >= min_rad_diff)
+        triggered = [state_names[j] for j in range(11) if mask[j]]
+        tj = int(np.argmax(d))
+        hits.append((bool(np.any(mask)), triggered, float(d[tj]), float(diff[tj])))
+
+    run = 0
+    onset = -1
+    for dt, (flag, _, _, _) in enumerate(hits):
+        run = run + 1 if flag else 0
+        if run >= min_len:
+            onset = dt - min_len + 1
+            break
+    if onset < 0:
+        onset = 47
+        trig_joints: list[str] = []
+        d_at = 0.0
+        rad_at = 0.0
+    else:
+        trig_joints = hits[onset][1]
+        d_at = hits[onset][2]
+        rad_at = hits[onset][3]
+
+    return {
+        "divergence_onset_rel_liftoff": int(onset),
+        "divergence_onset_joints": trig_joints,
+        "max_d_at_onset": d_at,
+        "max_rad_diff_at_onset": rad_at,
+        "method": (
+            f"Train-only state[t]-state[lift_start_rel] on dims 0..10: "
+            f"|mu_heavy - mu_normal| > {std_thresh} * pooled_std AND >= {min_rad_diff} rad "
+            f"for >= {min_len} consecutive frames (dt >= 0 relative to lift_start_rel). "
+            f"Note: raw state[0:11] already exceeds 1 pooled std at dt = 0 due to static grasp-pose offset."
+        ),
+        "std_thresh": float(std_thresh),
+        "min_rad_diff": float(min_rad_diff),
+        "min_len": int(min_len),
+    }
+
+
 def plot_decision_curve(
     curves: list[tuple[str, dict[int, float], str]],
     out_path: Path,
     title: str,
+    divergence_onset: int | None = None,
 ) -> None:
     fig, ax = plt.subplots(figsize=(9.5, 4.8))
+    if divergence_onset is not None and divergence_onset > 0:
+        ax.axvspan(0, divergence_onset, color="#fff2b2", alpha=0.55, zorder=0, label="Tactile-only window")
     for label, curve_map, color in curves:
         xs = sorted(curve_map.keys())
         ys = [curve_map[x] for x in xs]
         ax.plot(xs, ys, linewidth=2.0, color=color, label=label)
     ax.axvline(0, color="k", linestyle="--", linewidth=1.1, label="Liftoff (t = 0)")
+    if divergence_onset is not None:
+        ax.axvline(divergence_onset, color="#9467bd", linestyle="-.", linewidth=1.5, label=f"Divergence onset (+{divergence_onset} fr)")
     ax.axhline(0.5, color="gray", linestyle=":", linewidth=1.0, label="Chance (50%)")
     ax.set_xlabel("Frame relative to lift_start_rel")
     ax.set_ylabel("Fraction of correct decisions")
     ax.set_ylim(-0.02, 1.05)
     ax.set_title(title)
     ax.grid(True, alpha=0.3)
-    ax.legend(fontsize=8.5, loc="best")
+    ax.legend(fontsize=8.2, loc="best")
     fig.tight_layout()
     fig.savefig(out_path, dpi=150)
     plt.close(fig)
@@ -279,11 +366,14 @@ def write_markdown_report(res: dict[str, Any], out_path: Path) -> None:
         "",
         "## Decision Metrics (strictly observations ≤ `branch_frame_rel`)",
         "",
+        f"- **Divergence onset (train-only):** `+{res['divergence_onset_rel_liftoff']} fr` relative to `lift_start_rel` (triggered by `{res['divergence_onset']['divergence_onset_joints']}`)",
+        "",
         "| Metric | Value |",
         "|---|---:|",
-        f"| Accuracy at `branch_frame_rel` | **{res['accuracy_at_branch']:.4f}** ({res['correct_at_branch']}/{res['n_test_episodes']}) |",
-        f"| Heavy accuracy at branch | {res['heavy_accuracy_at_branch']:.4f} |",
-        f"| Normal accuracy at branch | {res['normal_accuracy_at_branch']:.4f} |",
+        f"| **Accuracy at `divergence_onset - 1` (primary)** | **{res['accuracy_at_divergence_onset']:.4f}** ({res['correct_at_divergence_onset']}/{res['n_test_episodes']}) |",
+        f"| Heavy / Normal accuracy at `divergence_onset - 1` | {res['heavy_accuracy_at_divergence_onset']:.4f} / {res['normal_accuracy_at_divergence_onset']:.4f} |",
+        f"| Accuracy at `branch_frame_rel` (secondary) | {res['accuracy_at_branch']:.4f} ({res['correct_at_branch']}/{res['n_test_episodes']}) |",
+        f"| Heavy / Normal accuracy at branch | {res['heavy_accuracy_at_branch']:.4f} / {res['normal_accuracy_at_branch']:.4f} |",
         f"| Decision time vs. liftoff (mean ± std, frames) | {res['decision_time_mean_fr']:.2f} ± {res['decision_time_std_fr']:.2f} (n={res['decision_time_count']}) |",
         f"| Decision time vs. liftoff (median, frames) | {res['decision_time_median_fr']:.1f} |",
         "",
@@ -294,6 +384,18 @@ def write_markdown_report(res: dict[str, Any], out_path: Path) -> None:
     ]
     for ph, st in res["action_l1_by_phase"].items():
         lines.append(f"| `{ph}` | {st['step0_l1']:.4f} | {st['chunk_l1']:.4f} | {st['count']} |")
+
+    if res.get("swap_test_at_divergence_onset"):
+        lines.extend([
+            "",
+            "## Tactile Perturbation / Swap Tests (at `divergence_onset - 1`)",
+            "",
+            "| Perturbation | Flip Rate | Flip-to-Opposite Rate | Tested |",
+            "|---|---:|---:|---:|",
+        ])
+        for k, sv in res["swap_test_at_divergence_onset"].items():
+            fto = f"{sv['flip_to_opposite_rate']:.4f}" if sv.get("flip_to_opposite_rate") is not None else "n/a"
+            lines.append(f"| `{k}` | {sv['flip_rate']:.4f} | {fto} | {sv['n']} |")
 
     if res.get("swap_test"):
         lines.extend([
@@ -363,11 +465,14 @@ def main() -> None:
     n_obs_steps = int(policy.config.n_obs_steps)
     action_horizon = int(dp_eval_horizon if dp_eval_horizon is not None else getattr(policy.config, "chunk_size", None) or getattr(policy.config, "horizon"))
 
-    print("Computing train-only class means...")
+    print("Computing train-only class means & divergence_onset...")
     mu_act_h, mu_act_n, joint_idx, mu_tac_h, mu_tac_n = compute_train_class_means(
         ds, ep_ranges, ep_meta, train_eps, state_dim
     )
+    div_info = compute_divergence_onset(ds, ep_ranges, ep_meta, train_eps)
+    div_onset = int(div_info["divergence_onset_rel_liftoff"])
     print(f"  Projection arm joints (train-only diff >= 0.05 rad): {joint_idx}")
+    print(f"  divergence_onset (train-only): +{div_onset} fr rel. to lift_start_rel (joints={div_info['divergence_onset_joints']})")
 
     # Pre-cache tabular states/actions for opposite-class liftoff-aligned swap test
     hf = ds.hf_dataset
@@ -398,6 +503,11 @@ def main() -> None:
         "zero_tactile": {"n": 0, "flips": 0},
         "class_mean_other": {"n": 0, "flips": 0, "flips_to_opp": 0},
     }
+    swap_counts_div: dict[str, dict[str, int]] = {
+        "swap_other_class": {"n": 0, "flips": 0, "flips_to_opp": 0},
+        "zero_tactile": {"n": 0, "flips": 0},
+        "class_mean_other": {"n": 0, "flips": 0, "flips_to_opp": 0},
+    }
 
     for ep in test_eps:
         f0, f1 = ep_ranges[ep]
@@ -417,8 +527,10 @@ def main() -> None:
                 frames_img[fi] = ds[f0 + fi]["observation.images.scene"]
             return frames_img[fi]
 
-        # Build eval frame indices from grasp_start_rel up to branch_frame_rel (ALWAYS include br!)
-        eval_frames = sorted(set(list(range(g0, br + 1, args.eval_stride)) + [g0, lift, br]))
+        # Last frame strictly before divergence_onset (clamped inside [g0, br])
+        div_fr = int(np.clip(lift + div_onset - 1, g0, br))
+        # Build eval frame indices from grasp_start_rel up to branch_frame_rel (ALWAYS include g0, lift, div_fr, br!)
+        eval_frames = sorted(set(list(range(g0, br + 1, args.eval_stride)) + [g0, lift, div_fr, br]))
         eval_frames = [t for t in eval_frames if 0 <= t <= br]
 
         # Evaluate decision predictions strictly up to branch_frame_rel
@@ -479,6 +591,7 @@ def main() -> None:
 
         # Decision time relative to lift_start_rel (earliest frame that stays correct until br)
         pred_br = preds_at_t[br]
+        pred_div = preds_at_t[div_fr]
         dec_time: int | None = None
         if pred_br == lbl:
             sorted_ts = sorted(eval_frames)
@@ -490,55 +603,61 @@ def main() -> None:
                     break
             dec_time = int(t_star - lift)
 
-        # Tactile swap / perturbation tests at branch_frame_rel (T models only)
+        # Tactile swap / perturbation tests at BOTH div_fr and branch_frame_rel (T models only)
         if is_tactile:
-            orig_st = frames_state[br]
-            # 1) swap_other_class aligned to liftoff
-            if ep in opp_partner:
-                p_ep = opp_partner[ep]
-                p_lift = int(ep_meta[p_ep]["lift_start_rel"])
-                p_idx = int(np.clip(p_lift + (br - lift), 0, ep_states_tab[p_ep].shape[0] - 1))
-                sw_st = orig_st.copy()
-                sw_st[11:] = ep_states_tab[p_ep][p_idx, 11:]
-                obs_sw = build_obs_dict(frames_state, frames_img, br, n_obs_steps, override_state=sw_st)
-                sc_sw = score_action_chunk(predict_chunk(policy, pre, post, obs_sw, args.device), br, g0, mu_act_h, mu_act_n, joint_idx)
-                pred_sw = 1 if sc_sw > 0.0 else 0
-                swap_counts["swap_other_class"]["n"] += 1
-                swap_counts["swap_other_class"]["flips"] += int(pred_sw != pred_br)
-                swap_counts["swap_other_class"]["flips_to_opp"] += int(pred_sw == (1 - lbl))
-            # 2) zero_tactile
-            z_st = orig_st.copy()
-            z_st[11:] = 0.0
-            obs_z = build_obs_dict(frames_state, frames_img, br, n_obs_steps, override_state=z_st)
-            sc_z = score_action_chunk(predict_chunk(policy, pre, post, obs_z, args.device), br, g0, mu_act_h, mu_act_n, joint_idx)
-            pred_z = 1 if sc_z > 0.0 else 0
-            swap_counts["zero_tactile"]["n"] += 1
-            swap_counts["zero_tactile"]["flips"] += int(pred_z != pred_br)
-            # 3) class_mean_other (train-only!)
-            opp_tac_map = mu_tac_n if lbl == 1 else mu_tac_h
-            cm_st = orig_st.copy()
-            cm_st[11:] = nearest_dict_vec(opp_tac_map, br - lift)
-            obs_cm = build_obs_dict(frames_state, frames_img, br, n_obs_steps, override_state=cm_st)
-            sc_cm = score_action_chunk(predict_chunk(policy, pre, post, obs_cm, args.device), br, g0, mu_act_h, mu_act_n, joint_idx)
-            pred_cm = 1 if sc_cm > 0.0 else 0
-            swap_counts["class_mean_other"]["n"] += 1
-            swap_counts["class_mean_other"]["flips"] += int(pred_cm != pred_br)
-            swap_counts["class_mean_other"]["flips_to_opp"] += int(pred_cm == (1 - lbl))
+            for eval_t, base_pred, sc_map in [(div_fr, pred_div, swap_counts_div), (br, pred_br, swap_counts)]:
+                orig_st = frames_state[eval_t]
+                # 1) swap_other_class aligned to liftoff
+                if ep in opp_partner:
+                    p_ep = opp_partner[ep]
+                    p_lift = int(ep_meta[p_ep]["lift_start_rel"])
+                    p_idx = int(np.clip(p_lift + (eval_t - lift), 0, ep_states_tab[p_ep].shape[0] - 1))
+                    sw_st = orig_st.copy()
+                    sw_st[11:] = ep_states_tab[p_ep][p_idx, 11:]
+                    obs_sw = build_obs_dict(frames_state, frames_img, eval_t, n_obs_steps, override_state=sw_st)
+                    sc_sw = score_action_chunk(predict_chunk(policy, pre, post, obs_sw, args.device), eval_t, g0, mu_act_h, mu_act_n, joint_idx)
+                    pred_sw = 1 if sc_sw > 0.0 else 0
+                    sc_map["swap_other_class"]["n"] += 1
+                    sc_map["swap_other_class"]["flips"] += int(pred_sw != base_pred)
+                    sc_map["swap_other_class"]["flips_to_opp"] += int(pred_sw == (1 - lbl))
+                # 2) zero_tactile
+                z_st = orig_st.copy()
+                z_st[11:] = 0.0
+                obs_z = build_obs_dict(frames_state, frames_img, eval_t, n_obs_steps, override_state=z_st)
+                sc_z = score_action_chunk(predict_chunk(policy, pre, post, obs_z, args.device), eval_t, g0, mu_act_h, mu_act_n, joint_idx)
+                pred_z = 1 if sc_z > 0.0 else 0
+                sc_map["zero_tactile"]["n"] += 1
+                sc_map["zero_tactile"]["flips"] += int(pred_z != base_pred)
+                # 3) class_mean_other (train-only!)
+                opp_tac_map = mu_tac_n if lbl == 1 else mu_tac_h
+                cm_st = orig_st.copy()
+                cm_st[11:] = nearest_dict_vec(opp_tac_map, eval_t - lift)
+                obs_cm = build_obs_dict(frames_state, frames_img, eval_t, n_obs_steps, override_state=cm_st)
+                sc_cm = score_action_chunk(predict_chunk(policy, pre, post, obs_cm, args.device), eval_t, g0, mu_act_h, mu_act_n, joint_idx)
+                pred_cm = 1 if sc_cm > 0.0 else 0
+                sc_map["class_mean_other"]["n"] += 1
+                sc_map["class_mean_other"]["flips"] += int(pred_cm != base_pred)
+                sc_map["class_mean_other"]["flips_to_opp"] += int(pred_cm == (1 - lbl))
 
         ep_results.append({
             "episode_index": int(ep),
             "episode_uid": m["episode_uid"],
             "session_id": m["session_id"],
             "label": lbl,
+            "div_frame_rel": div_fr,
+            "pred_at_div_onset": int(pred_div),
+            "score_at_div_onset": float(scores_at_t[div_fr]),
+            "correct_at_div_onset": int(pred_div == lbl),
             "pred_at_branch": int(pred_br),
             "score_at_branch": float(scores_at_t[br]),
             "correct_at_branch": int(pred_br == lbl),
             "decision_time_rel_liftoff": dec_time,
         })
-        print(f"  ep {ep:2d} ({m['episode_uid']}): label={lbl}, pred_br={pred_br}, score_br={scores_at_t[br]:+.3f}, dec_t={dec_time}")
+        print(f"  ep {ep:2d} ({m['episode_uid']}): label={lbl}, pred_div={pred_div} ({scores_at_t[div_fr]:+.3f}), pred_br={pred_br} ({scores_at_t[br]:+.3f}), dec_t={dec_time}")
 
     # Aggregate metrics
     n_te = len(ep_results)
+    corr_div = sum(r["correct_at_div_onset"] for r in ep_results)
     corr_br = sum(r["correct_at_branch"] for r in ep_results)
     h_res = [r for r in ep_results if r["label"] == 1]
     n_res = [r for r in ep_results if r["label"] == 0]
@@ -554,18 +673,18 @@ def main() -> None:
         for ph in ("approach", "grasp_to_lift", "lift_to_branch", "post_branch")
     }
 
-    swap_summary = None
-    if is_tactile:
-        swap_summary = {}
-        for k, sc in swap_counts.items():
+    def summarize_swap(smap: dict[str, dict[str, int]]) -> dict[str, Any]:
+        out = {}
+        for k, sc in smap.items():
             n = max(sc["n"], 1)
-            entry = {
-                "n": int(sc["n"]),
-                "flip_rate": float(sc["flips"] / n),
-            }
+            entry = {"n": int(sc["n"]), "flip_rate": float(sc["flips"] / n)}
             if "flips_to_opp" in sc:
                 entry["flip_to_opposite_rate"] = float(sc["flips_to_opp"] / n)
-            swap_summary[k] = entry
+            out[k] = entry
+        return out
+
+    swap_summary = summarize_swap(swap_counts) if is_tactile else None
+    swap_summary_div = summarize_swap(swap_counts_div) if is_tactile else None
 
     result = {
         "run_name": cfg["run_name"],
@@ -583,6 +702,12 @@ def main() -> None:
         "n_test_episodes": n_te,
         "scoring_mode": "relative_displacement",
         "projection_joint_indices": joint_idx,
+        "divergence_onset_rel_liftoff": div_onset,
+        "divergence_onset": div_info,
+        "accuracy_at_divergence_onset": float(corr_div / max(n_te, 1)),
+        "correct_at_divergence_onset": int(corr_div),
+        "heavy_accuracy_at_divergence_onset": float(np.mean([r["correct_at_div_onset"] for r in h_res])) if h_res else 0.0,
+        "normal_accuracy_at_divergence_onset": float(np.mean([r["correct_at_div_onset"] for r in n_res])) if n_res else 0.0,
         "accuracy_at_branch": float(corr_br / max(n_te, 1)),
         "correct_at_branch": int(corr_br),
         "heavy_accuracy_at_branch": float(np.mean([r["correct_at_branch"] for r in h_res])) if h_res else 0.0,
@@ -591,6 +716,7 @@ def main() -> None:
         "decision_time_std_fr": float(np.std(dec_times)) if dec_times else float("nan"),
         "decision_time_median_fr": float(np.median(dec_times)) if dec_times else float("nan"),
         "decision_time_count": len(dec_times),
+        "swap_test_at_divergence_onset": swap_summary_div,
         "swap_test": swap_summary,
         "action_l1_by_phase": l1_summary,
         "decision_curve_rel_liftoff": {str(k): v for k, v in curve_map.items()},
@@ -601,18 +727,20 @@ def main() -> None:
     write_markdown_report(result, args.out_dir / "eval_results.md")
 
     # Plot decision accuracy vs. frames relative to liftoff (optionally overlaying paired T/N run)
-    curves = [(f"{cfg['run_name']} (acc@br={result['accuracy_at_branch']:.2f})", curve_map, "#d62728" if is_tactile else "#1f77b4")]
+    curves = [(f"{cfg['run_name']} (div={result['accuracy_at_divergence_onset']:.2f}, br={result['accuracy_at_branch']:.2f})", curve_map, "#d62728" if is_tactile else "#1f77b4")]
     if args.compare_json is not None and args.compare_json.exists():
         other = json.loads(args.compare_json.read_text(encoding="utf-8"))
         oc = {int(k): float(v) for k, v in other["decision_curve_rel_liftoff"].items()}
-        curves.append((f"{other['run_name']} (acc@br={other['accuracy_at_branch']:.2f})", oc, "#1f77b4" if is_tactile else "#d62728"))
+        od = other.get("accuracy_at_divergence_onset", other["accuracy_at_branch"])
+        curves.append((f"{other['run_name']} (div={od:.2f}, br={other['accuracy_at_branch']:.2f})", oc, "#1f77b4" if is_tactile else "#d62728"))
     plot_decision_curve(
         curves,
         args.out_dir / "decision_accuracy_vs_liftoff.png",
         title=f"Decision Accuracy Relative to Liftoff ({cfg['family'].upper()}, {fold_name})",
+        divergence_onset=div_onset,
     )
     print(f"\nSaved {args.out_dir / 'eval_results.json'}, eval_results.md, decision_accuracy_vs_liftoff.png")
-    print(f"Summary: acc@branch={result['accuracy_at_branch']:.3f} ({corr_br}/{n_te}), dec_t_mean={result['decision_time_mean_fr']:.2f} fr")
+    print(f"Summary: acc@div_onset={result['accuracy_at_divergence_onset']:.3f} ({corr_div}/{n_te}), acc@branch={result['accuracy_at_branch']:.3f} ({corr_br}/{n_te}), dec_t_mean={result['decision_time_mean_fr']:.2f} fr")
 
 
 if __name__ == "__main__":

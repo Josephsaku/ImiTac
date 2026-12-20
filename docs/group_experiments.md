@@ -149,7 +149,7 @@ python3 scripts/merge_results.py --results-dir results --out-md results/summary.
 
 - **Compare decision time only within a model family** (`act_T` vs. `act_N`, `dp_T` vs. `dp_N`). ACT (`chunk_size=100`, `n_obs_steps=1`) and Diffusion Policy (eval-only `dp_eval_horizon=63 = horizon - n_obs_steps + 1`, `n_obs_steps=2`; training keeps `n_action_steps=32`) have different prediction horizons and histories, so cross-family decision times are not directly comparable.
 - **Scoring method:** `eval_offline.py` projects predicted **relative displacements** (`chunk[k] - chunk[0]`) onto the train-only `(heavy - normal)` displacement direction (`scoring_mode: "relative_displacement"`), removing static grasp-pose offsets and improving robustness to speed differences across sessions.
-- **Evaluation metrics:** Decision accuracy at `branch_frame_rel`, decision time relative to `lift_start_rel`, action L1 per phase, and tactile perturbation flip rates (`swap_other_class`, `zero_tactile`, `class_mean_other`) for `T` runs only. Decision metrics strictly use observations `<= branch_frame_rel`.
+- **Evaluation metrics:** The primary metric is `accuracy_at_divergence_onset`, evaluated at the last frame before the train-only `divergence_onset` (first frame after `lift_start_rel` where `state[t]-state[lift]` separates by `> 1.0 * pooled_std` and `>= 0.03 rad` for `>= 5` consecutive frames) to avoid inflated scores from teacher-forced arm states near `branch_frame_rel`. `accuracy_at_branch`, decision time relative to `lift_start_rel`, action L1 per phase, and tactile swap/perturbation flip rates (evaluated at both `divergence_onset - 1` and `branch_frame_rel` for `T` runs) are reported as secondary diagnostics.
 
 ## Local Smoke Benchmark & Rough L20 Estimates
 

@@ -1,0 +1,35 @@
+# Raw & processed datasets / archives
+data/
+datasets_box/
+processed/
+*.tar.gz
+
+# Training outputs, checkpoints, logs, evaluation results
+outputs/
+results/
+logs/
+.smoke_tmp/
+wandb/
+trackio/
+
+# Local analysis plots & HF upload staging (remove lines if you want to track them)
+analysis/
+hf_upload/
+
+# Python / uv
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Environment & secrets (never commit tokens)
+.env
+.env.*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

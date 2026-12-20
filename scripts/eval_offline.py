@@ -418,11 +418,19 @@ def write_markdown_report(res: dict[str, Any], out_path: Path) -> None:
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def resolve_episodes_csv(path: Path, repo_id: str = "Mario12355/dexh13_box_weight_tactile") -> Path:
+    if path.exists():
+        return path
+    from huggingface_hub import hf_hub_download
+    print(f"Local episodes CSV not found at {path}; downloading extras/episodes.csv from {repo_id}...")
+    return Path(hf_hub_download(repo_id=repo_id, filename="extras/episodes.csv", repo_type="dataset"))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Offline evaluation for ImiTac LeRobot checkpoints.")
     parser.add_argument("--config", type=Path, required=True, help="Run config JSON (configs/*.json)")
     parser.add_argument("--checkpoint", type=Path, required=True, help="Path to pretrained_model directory")
-    parser.add_argument("--episodes-csv", type=Path, default=Path("processed/episodes.csv"))
+    parser.add_argument("--episodes-csv", type=Path, default=Path("data/episodes.csv"))
     parser.add_argument("--splits-json", type=Path, default=Path("splits.json"))
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu")
@@ -435,20 +443,21 @@ def main() -> None:
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     cfg = json.loads(args.config.read_text(encoding="utf-8"))
+    ep_csv = resolve_episodes_csv(args.episodes_csv, repo_id=cfg["dataset"]["repo_id"])
     splits = json.loads(args.splits_json.read_text(encoding="utf-8"))
     fold_name = cfg["fold"]
     train_eps: list[int] = splits["folds"][fold_name]["train_episodes"]
     test_eps: list[int] = splits["folds"][fold_name]["test_episodes"]
     if args.max_episodes is not None:
         # Take balanced subset across classes when truncating for smoke tests
-        with open(args.episodes_csv, encoding="utf-8") as f:
+        with open(ep_csv, encoding="utf-8") as f:
             tmp_meta = {int(r["episode_index"]): int(r["label"]) for r in csv.DictReader(f)}
         h_te = [e for e in test_eps if tmp_meta[e] == 1]
         n_te = [e for e in test_eps if tmp_meta[e] == 0]
         half = max(1, args.max_episodes // 2)
         test_eps = sorted(h_te[:half] + n_te[:args.max_episodes - half])
 
-    with open(args.episodes_csv, encoding="utf-8") as f:
+    with open(ep_csv, encoding="utf-8") as f:
         ep_meta = {int(r["episode_index"]): r for r in csv.DictReader(f)}
 
     ds_kwargs: dict[str, Any] = {

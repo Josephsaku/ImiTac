@@ -19,13 +19,21 @@ import json
 from pathlib import Path
 
 
+def resolve_episodes_csv(path: Path, repo_id: str = "Mario12355/dexh13_box_weight_tactile") -> Path:
+    if path.exists():
+        return path
+    from huggingface_hub import hf_hub_download
+    return Path(hf_hub_download(repo_id=repo_id, filename="extras/episodes.csv", repo_type="dataset"))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Create splits.json for ImiTac group experiments.")
-    parser.add_argument("--episodes-csv", type=Path, default=Path("processed/episodes.csv"))
+    parser.add_argument("--episodes-csv", type=Path, default=Path("data/episodes.csv"))
     parser.add_argument("--out", type=Path, default=Path("splits.json"))
     args = parser.parse_args()
 
-    with open(args.episodes_csv, encoding="utf-8") as f:
+    ep_csv = resolve_episodes_csv(args.episodes_csv)
+    with open(ep_csv, encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
 
     by_session: dict[str, list[int]] = {}

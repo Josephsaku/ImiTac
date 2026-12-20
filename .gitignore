@@ -1,5 +1,6 @@
-# Raw & processed datasets / archives
-data/
+# Raw & processed datasets / archives (keep lightweight metadata data/episodes.csv tracked)
+data/*
+!data/episodes.csv
 datasets_box/
 processed/
 *.tar.gz
@@ -7,7 +8,8 @@ processed/
 # Training outputs, checkpoints, logs, evaluation results
 outputs/
 results/
-logs/
+logs/*
+!logs/.gitkeep
 .smoke_tmp/
 wandb/
 trackio/

@@ -487,7 +487,8 @@ def main() -> None:
     ds = LeRobotDataset(**ds_kwargs)
     ep_ranges = build_ep_index_map(ds)
     state_dim = ds.features["observation.state"]["shape"][0]
-    is_tactile = state_dim > 11
+    is_cond = state_dim == 12
+    is_tactile = state_dim > 12
 
     print(f"Loading policy checkpoint {args.checkpoint} on {args.device}...")
     policy, pre, post, ptype, dp_eval_horizon = load_policy_and_processors(args.checkpoint, args.device)
@@ -536,6 +537,16 @@ def main() -> None:
         "swap_other_class": {"n": 0, "flips": 0, "flips_to_opp": 0},
         "zero_tactile": {"n": 0, "flips": 0},
         "class_mean_other": {"n": 0, "flips": 0, "flips_to_opp": 0},
+    }
+    cond_counts_div: dict[str, dict[str, int]] = {
+        "flip_cond": {"n": 0, "flips": 0, "flips_to_opp": 0},
+        "cond_0.5": {"n": 0, "flips": 0},
+        "cond_oracle": {"n": 0, "flips": 0, "correct": 0},
+    }
+    cond_counts_br: dict[str, dict[str, int]] = {
+        "flip_cond": {"n": 0, "flips": 0, "flips_to_opp": 0},
+        "cond_0.5": {"n": 0, "flips": 0},
+        "cond_oracle": {"n": 0, "flips": 0, "correct": 0},
     }
     noise_floor_div = {"n": 0, "flips": 0}
     noise_floor_br = {"n": 0, "flips": 0}
@@ -694,6 +705,31 @@ def main() -> None:
                 sc_map["class_mean_other"]["flips"] += int(pred_cm != base_pred)
                 sc_map["class_mean_other"]["flips_to_opp"] += int(pred_cm == (1 - lbl))
 
+        # Conditioning perturbation tests for state_dim == 12 (p_heavy at dim 11)
+        if is_cond:
+            for eval_t, base_pred, c_map in [(div_fr, pred_div, cond_counts_div), (br, pred_br, cond_counts_br)]:
+                step_seed = args.seed + int(ep) * 1000 + int(eval_t) if ptype == "diffusion" else None
+                hist_idxs = sorted(set(max(0, eval_t - (n_obs_steps - 1 - k)) for k in range(n_obs_steps)))
+                for cname, fn in [
+                    ("flip_cond", lambda p: 1.0 - p),
+                    ("cond_0.5", lambda p: 0.5),
+                    ("cond_oracle", lambda p, ll=lbl: float(ll)),
+                ]:
+                    ov: dict[int, np.ndarray] = {}
+                    for hi in hist_idxs:
+                        sv = frames_state[hi].copy()
+                        sv[11] = float(fn(sv[11]))
+                        ov[hi] = sv
+                    obs_c = build_obs_dict(frames_state, frames_img, eval_t, n_obs_steps, override_states=ov)
+                    sc_c = score_action_chunk(predict_chunk(policy, pre, post, obs_c, args.device, seed=step_seed), eval_t, g0, mu_act_h, mu_act_n, joint_idx)
+                    pred_c = 1 if sc_c > 0.0 else 0
+                    c_map[cname]["n"] += 1
+                    c_map[cname]["flips"] += int(pred_c != base_pred)
+                    if cname == "flip_cond":
+                        c_map[cname]["flips_to_opp"] += int(pred_c == (1 - lbl))
+                    if cname == "cond_oracle":
+                        c_map[cname]["correct"] += int(pred_c == lbl)
+
         ep_results.append({
             "episode_index": int(ep),
             "episode_uid": m["episode_uid"],
@@ -738,15 +774,32 @@ def main() -> None:
             out[k] = entry
         return out
 
-    swap_summary = summarize_swap(swap_counts) if is_tactile else None
-    swap_summary_div = summarize_swap(swap_counts_div) if is_tactile else None
+    def summarize_cond(cmap: dict[str, dict[str, int]]) -> dict[str, Any]:
+        out = {}
+        for k, sc in cmap.items():
+            n = max(sc["n"], 1)
+            entry = {"n": int(sc["n"]), "flip_rate": float(sc["flips"] / n)}
+            if "flips_to_opp" in sc:
+                entry["flip_to_opposite_rate"] = float(sc["flips_to_opp"] / n)
+            if "correct" in sc:
+                entry["accuracy"] = float(sc["correct"] / n)
+            out[k] = entry
+        return out
+
+    if is_cond:
+        swap_summary_div = summarize_cond(cond_counts_div)
+        swap_summary = summarize_cond(cond_counts_br)
+    else:
+        swap_summary = summarize_swap(swap_counts) if is_tactile else None
+        swap_summary_div = summarize_swap(swap_counts_div) if is_tactile else None
 
     result = {
         "run_name": cfg["run_name"],
         "variant": cfg["variant"],
         "family": cfg["family"],
         "policy_type": ptype,
-        "tactile": is_tactile,
+        "tactile": bool(is_tactile or is_cond),
+        "conditioned": bool(is_cond),
         "fold": fold_name,
         "owner": cfg.get("owner"),
         "checkpoint": str(args.checkpoint),

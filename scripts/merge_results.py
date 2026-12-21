@@ -118,11 +118,11 @@ def main() -> None:
             "dec_time_median_fr": d["decision_time_median_fr"],
             "noise_flip_div": d.get("noise_floor_flip_rate_at_divergence_onset"),
             "noise_flip_br": d.get("noise_floor_flip_rate_at_branch"),
-            "swap_flip_div": swap_div.get("swap_other_class", {}).get("flip_rate"),
-            "zero_flip_div": swap_div.get("zero_tactile", {}).get("flip_rate"),
-            "swap_flip_rate": swap.get("swap_other_class", {}).get("flip_rate"),
-            "zero_flip_rate": swap.get("zero_tactile", {}).get("flip_rate"),
-            "mean_flip_rate": swap.get("class_mean_other", {}).get("flip_rate"),
+            "swap_flip_div": swap_div.get("swap_other_class", swap_div.get("flip_cond", {})).get("flip_rate"),
+            "zero_flip_div": swap_div.get("zero_tactile", swap_div.get("cond_0.5", {})).get("flip_rate"),
+            "swap_flip_rate": swap.get("swap_other_class", swap.get("flip_cond", {})).get("flip_rate"),
+            "zero_flip_rate": swap.get("zero_tactile", swap.get("cond_0.5", {})).get("flip_rate"),
+            "mean_flip_rate": swap.get("class_mean_other", swap.get("cond_oracle", {})).get("flip_rate"),
             "l1_grasp_to_lift": l1.get("grasp_to_lift", {}).get("step0_l1"),
             "l1_lift_to_branch": l1.get("lift_to_branch", {}).get("step0_l1"),
             "l1_post_branch": l1.get("post_branch", {}).get("step0_l1"),
@@ -137,7 +137,7 @@ def main() -> None:
 
     # Pooled variant stats across both folds
     pooled_variants: dict[str, dict[str, Any]] = {}
-    for var in ("act_T", "act_N", "dp_T", "dp_N"):
+    for var in ("act_C", "act_T", "act_N", "dp_T", "dp_N"):
         parts = [loaded[rn] for rn in sorted(loaded) if loaded[rn]["variant"] == var]
         if not parts:
             continue
@@ -202,6 +202,10 @@ def main() -> None:
 
     # Paired McNemar tests (per fold and pooled)
     pair_specs = [
+        ("ACT_C vs ACT_N foldA", "act_C_foldA", "act_N_foldA"),
+        ("ACT_C vs ACT_N foldB", "act_C_foldB", "act_N_foldB"),
+        ("ACT_C vs ACT_T foldA", "act_C_foldA", "act_T_foldA"),
+        ("ACT_C vs ACT_T foldB", "act_C_foldB", "act_T_foldB"),
         ("ACT foldA", "act_T_foldA", "act_N_foldA"),
         ("ACT foldB", "act_T_foldB", "act_N_foldB"),
         ("DP foldA", "dp_T_foldA", "dp_N_foldA"),
@@ -215,7 +219,7 @@ def main() -> None:
                 f"| {label} | {mc['n']} | {mc['t_acc']:.3f} vs {mc['n_acc']:.3f} ({(mc['t_acc']-mc['n_acc'])*100:+.1f} pp) "
                 f"| {mc['b_t_only']} / {mc['c_n_only']} | {mc['p_exact']:.4f} |"
             )
-    for label, vt, vn in [("ACT pooled", "act_T", "act_N"), ("DP pooled", "dp_T", "dp_N")]:
+    for label, vt, vn in [("ACT_C vs ACT_N pooled", "act_C", "act_N"), ("ACT_C vs ACT_T pooled", "act_C", "act_T"), ("ACT pooled", "act_T", "act_N"), ("DP pooled", "dp_T", "dp_N")]:
         if vt in pooled_variants and vn in pooled_variants:
             mc = mcnemar_pair(pooled_variants[vt]["eps_combined"], pooled_variants[vn]["eps_combined"])
             mc_lines.append(
@@ -268,7 +272,7 @@ def main() -> None:
                 f"| {sum(ab)/len(ab):.3f} ({min(ab):.3f}–{max(ab):.3f}) |"
             )
         # Pooled per variant across both folds for each seed, then mean & range over seeds
-        for var in ("act_T", "act_N", "dp_T", "dp_N"):
+        for var in ("act_C", "act_T", "act_N", "dp_T", "dp_N"):
             seeds_v = sorted(s for (v, s) in by_var_seed if v == var and len(by_var_seed[(v, s)]) == 2)
             if not seeds_v:
                 continue
@@ -288,7 +292,7 @@ def main() -> None:
         diff_lines = []
         for s in all_seeds:
             lookup = {(base_run, seed): d for base_run, _, seed, d in seed_records}
-            for fam, vt, vn in [("ACT", "act_T", "act_N"), ("DP", "dp_T", "dp_N")]:
+            for fam, vt, vn in [("ACT_C vs ACT_N", "act_C", "act_N"), ("ACT_C vs ACT_T", "act_C", "act_T"), ("ACT", "act_T", "act_N"), ("DP", "dp_T", "dp_N")]:
                 for fold in ("foldA", "foldB"):
                     dt = lookup.get((f"{vt}_{fold}", s))
                     dn = lookup.get((f"{vn}_{fold}", s))

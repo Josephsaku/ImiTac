@@ -202,22 +202,26 @@ def score_action_chunk(
 
 def build_obs_dict(
     frames_state: list[np.ndarray],
-    frames_img: list[torch.Tensor],
+    frames_img: list[torch.Tensor] | dict[int, torch.Tensor],
     t_idx: int,
     n_obs_steps: int,
-    override_state: np.ndarray | None = None,
+    override_states: dict[int, np.ndarray] | None = None,
 ) -> dict[str, torch.Tensor]:
-    """Build LeRobot observation dict with n_obs_steps history (repeating frame 0 when needed)."""
+    """Build LeRobot observation dict with n_obs_steps history (repeating frame 0 when needed).
+
+    When override_states is provided, any history index present in the dict uses the overridden
+    state vector (allowing tactile perturbations across ALL n_obs_steps frames).
+    """
     if n_obs_steps == 1:
-        st = override_state if override_state is not None else frames_state[t_idx]
+        st = override_states[t_idx] if (override_states is not None and t_idx in override_states) else frames_state[t_idx]
         return {
             "observation.state": torch.from_numpy(st.astype(np.float32)),
             "observation.images.scene": frames_img[t_idx].clone(),
         }
     idxs = [max(0, t_idx - (n_obs_steps - 1 - k)) for k in range(n_obs_steps)]
     st_list = [
-        (override_state if (override_state is not None and k == n_obs_steps - 1) else frames_state[i])
-        for k, i in enumerate(idxs)
+        (override_states[i] if (override_states is not None and i in override_states) else frames_state[i])
+        for i in idxs
     ]
     # For n_obs_steps > 1 (DP), LeRobot's preprocessor treats (n_obs, ...) as a batch of size n_obs
     # instead of unsqueezing dim 0, so add the batch dimension explicitly here.
@@ -227,7 +231,11 @@ def build_obs_dict(
     }
 
 
-def predict_chunk(policy, pre, post, obs: dict[str, torch.Tensor], device: str) -> np.ndarray:
+def predict_chunk(policy, pre, post, obs: dict[str, torch.Tensor], device: str, seed: int | None = None) -> np.ndarray:
+    if seed is not None:
+        torch.manual_seed(int(seed))
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(int(seed))
     batch = pre(obs)
     for k, v in list(batch.items()):
         if isinstance(v, torch.Tensor):
@@ -391,6 +399,12 @@ def write_markdown_report(res: dict[str, Any], out_path: Path) -> None:
     for ph, st in res["action_l1_by_phase"].items():
         lines.append(f"| `{ph}` | {st['step0_l1']:.4f} | {st['chunk_l1']:.4f} | {st['count']} |")
 
+    if res.get("noise_floor_flip_rate_at_divergence_onset") is not None:
+        lines.extend([
+            f"| Noise-floor flip rate at `divergence_onset - 1` (same input, diff seed) | {res['noise_floor_flip_rate_at_divergence_onset']:.4f} |",
+            f"| Noise-floor flip rate at `branch_frame_rel` (same input, diff seed) | {res['noise_floor_flip_rate_at_branch']:.4f} |",
+        ])
+
     if res.get("swap_test_at_divergence_onset"):
         lines.extend([
             "",
@@ -523,6 +537,8 @@ def main() -> None:
         "zero_tactile": {"n": 0, "flips": 0},
         "class_mean_other": {"n": 0, "flips": 0, "flips_to_opp": 0},
     }
+    noise_floor_div = {"n": 0, "flips": 0}
+    noise_floor_br = {"n": 0, "flips": 0}
 
     for ep in test_eps:
         f0, f1 = ep_ranges[ep]
@@ -556,7 +572,8 @@ def main() -> None:
             for i_needed in idxs:
                 get_img(i_needed)
             obs = build_obs_dict(frames_state, frames_img, t, n_obs_steps)
-            chunk = predict_chunk(policy, pre, post, obs, args.device)
+            step_seed = args.seed + int(ep) * 1000 + int(t) if ptype == "diffusion" else None
+            chunk = predict_chunk(policy, pre, post, obs, args.device, seed=step_seed)
             sc = score_action_chunk(chunk, t, g0, mu_act_h, mu_act_n, joint_idx)
             pred = 1 if sc > 0.0 else 0
             preds_at_t[t] = pred
@@ -584,7 +601,8 @@ def main() -> None:
             for i_needed in idxs:
                 get_img(i_needed)
             obs = build_obs_dict(frames_state, frames_img, t, n_obs_steps)
-            chunk = predict_chunk(policy, pre, post, obs, args.device)
+            step_seed = args.seed + int(ep) * 1000 + int(t) if ptype == "diffusion" else None
+            chunk = predict_chunk(policy, pre, post, obs, args.device, seed=step_seed)
             l1_0 = float(np.mean(np.abs(chunk[0] - ep_actions_tab[ep][t])))
             k_max = min(chunk.shape[0], n_fr - t)
             l1_c = float(np.mean(np.abs(chunk[:k_max] - ep_actions_tab[ep][t:t + k_max])))
@@ -597,7 +615,8 @@ def main() -> None:
             for i_needed in idxs:
                 get_img(i_needed)
             obs = build_obs_dict(frames_state, frames_img, t, n_obs_steps)
-            chunk = predict_chunk(policy, pre, post, obs, args.device)
+            step_seed = args.seed + int(ep) * 1000 + int(t) if ptype == "diffusion" else None
+            chunk = predict_chunk(policy, pre, post, obs, args.device, seed=step_seed)
             l1_0 = float(np.mean(np.abs(chunk[0] - ep_actions_tab[ep][t])))
             k_max = min(chunk.shape[0], n_fr - t)
             l1_c = float(np.mean(np.abs(chunk[:k_max] - ep_actions_tab[ep][t:t + k_max])))
@@ -618,37 +637,58 @@ def main() -> None:
                     break
             dec_time = int(t_star - lift)
 
+        # Noise-floor check for Diffusion Policy (same unperturbed input, different seed)
+        if ptype == "diffusion":
+            for eval_t, base_pred, nf_map in [(div_fr, pred_div, noise_floor_div), (br, pred_br, noise_floor_br)]:
+                obs_nf = build_obs_dict(frames_state, frames_img, eval_t, n_obs_steps)
+                alt_seed = args.seed + int(ep) * 1000 + int(eval_t) + 99999
+                sc_nf = score_action_chunk(predict_chunk(policy, pre, post, obs_nf, args.device, seed=alt_seed), eval_t, g0, mu_act_h, mu_act_n, joint_idx)
+                pred_nf = 1 if sc_nf > 0.0 else 0
+                nf_map["n"] += 1
+                nf_map["flips"] += int(pred_nf != base_pred)
+
         # Tactile swap / perturbation tests at BOTH div_fr and branch_frame_rel (T models only)
+        # Uses identical seed as original prediction and perturbs tactile dims across ALL n_obs_steps frames.
         if is_tactile:
             for eval_t, base_pred, sc_map in [(div_fr, pred_div, swap_counts_div), (br, pred_br, swap_counts)]:
-                orig_st = frames_state[eval_t]
-                # 1) swap_other_class aligned to liftoff
+                step_seed = args.seed + int(ep) * 1000 + int(eval_t) if ptype == "diffusion" else None
+                hist_idxs = sorted(set(max(0, eval_t - (n_obs_steps - 1 - k)) for k in range(n_obs_steps)))
+                # 1) swap_other_class aligned to liftoff (all n_obs_steps frames)
                 if ep in opp_partner:
                     p_ep = opp_partner[ep]
                     p_lift = int(ep_meta[p_ep]["lift_start_rel"])
-                    p_idx = int(np.clip(p_lift + (eval_t - lift), 0, ep_states_tab[p_ep].shape[0] - 1))
-                    sw_st = orig_st.copy()
-                    sw_st[11:] = ep_states_tab[p_ep][p_idx, 11:]
-                    obs_sw = build_obs_dict(frames_state, frames_img, eval_t, n_obs_steps, override_state=sw_st)
-                    sc_sw = score_action_chunk(predict_chunk(policy, pre, post, obs_sw, args.device), eval_t, g0, mu_act_h, mu_act_n, joint_idx)
+                    ov_sw: dict[int, np.ndarray] = {}
+                    for hi in hist_idxs:
+                        p_idx = int(np.clip(p_lift + (hi - lift), 0, ep_states_tab[p_ep].shape[0] - 1))
+                        sv = frames_state[hi].copy()
+                        sv[11:] = ep_states_tab[p_ep][p_idx, 11:]
+                        ov_sw[hi] = sv
+                    obs_sw = build_obs_dict(frames_state, frames_img, eval_t, n_obs_steps, override_states=ov_sw)
+                    sc_sw = score_action_chunk(predict_chunk(policy, pre, post, obs_sw, args.device, seed=step_seed), eval_t, g0, mu_act_h, mu_act_n, joint_idx)
                     pred_sw = 1 if sc_sw > 0.0 else 0
                     sc_map["swap_other_class"]["n"] += 1
                     sc_map["swap_other_class"]["flips"] += int(pred_sw != base_pred)
                     sc_map["swap_other_class"]["flips_to_opp"] += int(pred_sw == (1 - lbl))
-                # 2) zero_tactile
-                z_st = orig_st.copy()
-                z_st[11:] = 0.0
-                obs_z = build_obs_dict(frames_state, frames_img, eval_t, n_obs_steps, override_state=z_st)
-                sc_z = score_action_chunk(predict_chunk(policy, pre, post, obs_z, args.device), eval_t, g0, mu_act_h, mu_act_n, joint_idx)
+                # 2) zero_tactile (all n_obs_steps frames)
+                ov_z: dict[int, np.ndarray] = {}
+                for hi in hist_idxs:
+                    zv = frames_state[hi].copy()
+                    zv[11:] = 0.0
+                    ov_z[hi] = zv
+                obs_z = build_obs_dict(frames_state, frames_img, eval_t, n_obs_steps, override_states=ov_z)
+                sc_z = score_action_chunk(predict_chunk(policy, pre, post, obs_z, args.device, seed=step_seed), eval_t, g0, mu_act_h, mu_act_n, joint_idx)
                 pred_z = 1 if sc_z > 0.0 else 0
                 sc_map["zero_tactile"]["n"] += 1
                 sc_map["zero_tactile"]["flips"] += int(pred_z != base_pred)
-                # 3) class_mean_other (train-only!)
+                # 3) class_mean_other (train-only, all n_obs_steps frames)
                 opp_tac_map = mu_tac_n if lbl == 1 else mu_tac_h
-                cm_st = orig_st.copy()
-                cm_st[11:] = nearest_dict_vec(opp_tac_map, eval_t - lift)
-                obs_cm = build_obs_dict(frames_state, frames_img, eval_t, n_obs_steps, override_state=cm_st)
-                sc_cm = score_action_chunk(predict_chunk(policy, pre, post, obs_cm, args.device), eval_t, g0, mu_act_h, mu_act_n, joint_idx)
+                ov_cm: dict[int, np.ndarray] = {}
+                for hi in hist_idxs:
+                    cv = frames_state[hi].copy()
+                    cv[11:] = nearest_dict_vec(opp_tac_map, hi - lift)
+                    ov_cm[hi] = cv
+                obs_cm = build_obs_dict(frames_state, frames_img, eval_t, n_obs_steps, override_states=ov_cm)
+                sc_cm = score_action_chunk(predict_chunk(policy, pre, post, obs_cm, args.device, seed=step_seed), eval_t, g0, mu_act_h, mu_act_n, joint_idx)
                 pred_cm = 1 if sc_cm > 0.0 else 0
                 sc_map["class_mean_other"]["n"] += 1
                 sc_map["class_mean_other"]["flips"] += int(pred_cm != base_pred)
@@ -733,6 +773,9 @@ def main() -> None:
         "decision_time_count": len(dec_times),
         "swap_test_at_divergence_onset": swap_summary_div,
         "swap_test": swap_summary,
+        "noise_floor_flip_rate_at_divergence_onset": (float(noise_floor_div["flips"] / max(noise_floor_div["n"], 1)) if ptype == "diffusion" else None),
+        "noise_floor_flip_rate_at_branch": (float(noise_floor_br["flips"] / max(noise_floor_br["n"], 1)) if ptype == "diffusion" else None),
+        "noise_floor_flip_rate": (float(noise_floor_div["flips"] / max(noise_floor_div["n"], 1)) if ptype == "diffusion" else None),
         "action_l1_by_phase": l1_summary,
         "decision_curve_rel_liftoff": {str(k): v for k, v in curve_map.items()},
         "per_episode": ep_results,

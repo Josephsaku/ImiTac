@@ -1,0 +1,10 @@
+IMAGE COVER ACTIVE: border
+== act_N_foldA_cover_border
+visible image centre  from training session heavy_dec19     into heavy  test episodes: says heavy 100% (+0.67)
+visible image centre  from training session heavy_dec19     into normal test episodes: says heavy  97% (+0.60)
+visible image centre  from training session normal_dec19_b  into heavy  test episodes: says heavy   0% (-0.47)
+visible image centre  from training session normal_dec19_b  into normal test episodes: says heavy   0% (-0.46)
+robot state           from training session heavy_dec19     into heavy  test episodes: says heavy  39% (-0.10)
+robot state           from training session heavy_dec19     into normal test episodes: says heavy  40% (-0.06)
+robot state           from training session normal_dec19_b  into heavy  test episodes: says heavy  27% (-0.24)
+robot state           from training session normal_dec19_b  into normal test episodes: says heavy  29% (-0.19)

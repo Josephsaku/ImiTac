@@ -1,0 +1,34 @@
+{
+ "visible image centre|heavy_dec18|heavy": [
+  1.0,
+  0.6479603567831425
+ ],
+ "visible image centre|heavy_dec18|normal": [
+  1.0,
+  0.6501139802408643
+ ],
+ "visible image centre|normal_dec19_a|heavy": [
+  0.0,
+  -0.5165862411917189
+ ],
+ "visible image centre|normal_dec19_a|normal": [
+  0.0,
+  -0.505129805034469
+ ],
+ "robot state|heavy_dec18|heavy": [
+  0.0,
+  -0.6562881538023353
+ ],
+ "robot state|heavy_dec18|normal": [
+  0.0,
+  -0.4300156642149366
+ ],
+ "robot state|normal_dec19_a|heavy": [
+  0.0,
+  -0.5976585865003371
+ ],
+ "robot state|normal_dec19_a|normal": [
+  0.0,
+  -0.36496309017606077
+ ]
+}

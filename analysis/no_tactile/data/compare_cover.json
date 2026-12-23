@@ -1,0 +1,54 @@
+{
+ "full image|foldA": [
+  5,
+  17,
+  13,
+  20,
+  20
+ ],
+ "full image|foldB": [
+  0,
+  20,
+  20,
+  21,
+  20
+ ],
+ "border covered|foldA": [
+  6,
+  17,
+  14,
+  20,
+  24
+ ],
+ "border covered|foldB": [
+  0,
+  20,
+  21,
+  21,
+  21
+ ],
+ "no image|foldA": [
+  10,
+  17,
+  17,
+  20,
+  24
+ ],
+ "no image|foldB": [
+  2,
+  20,
+  17,
+  21,
+  25
+ ],
+ "border covered|mcnemar": [
+  7,
+  4,
+  0.548828125
+ ],
+ "no image|mcnemar": [
+  15,
+  7,
+  0.13380050659179688
+ ]
+}

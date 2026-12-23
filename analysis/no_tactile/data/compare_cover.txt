@@ -1,0 +1,14 @@
+                fold      heavy  normal   total  at branch  final decision before lift
+full image      foldA      5/17   13/20   18/37      20/37                10 of 20
+full image      foldB      0/20   20/21   20/41      20/41                18 of 20
+full image      both                      38/78 = 49%   at branch 40/78 = 51%
+border covered  foldA      6/17   14/20   20/37      24/37                16 of 24
+border covered  foldB      0/20   21/21   21/41      21/41                19 of 21
+border covered  both                      41/78 = 53%   at branch 45/78 = 58%
+no image        foldA     10/17   17/20   27/37      24/37                21 of 24
+no image        foldB      2/20   17/21   19/41      25/41                 9 of 25
+no image        both                      46/78 = 59%   at branch 49/78 = 63%
+
+Same episodes, compared with full image (exact McNemar test; treats episodes as independent, but there are only 4 sessions):
+  border covered  foldA+foldB: newly correct 7, newly wrong 4, p = 0.549
+  no image        foldA+foldB: newly correct 15, newly wrong 7, p = 0.134

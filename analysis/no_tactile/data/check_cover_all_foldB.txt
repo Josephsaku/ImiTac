@@ -1,0 +1,9 @@
+IMAGE COVER ACTIVE: all
+== act_N_foldB_cover_all: 20 heavy + 21 normal test episodes, max difference to official score 0.0000
+replaced by other class      heavy boxes: says heavy  normal boxes: says heavy
+nothing                                10% (-0.45)             19% (-0.31)
+arm joint 4                            12% (-0.54)             29% (-0.23)
+arm joint 6                            66% (+0.27)              6% (-0.62)
+finger joint 5                         10% (-0.46)             19% (-0.31)
+these three                            51% (+0.14)             10% (-0.55)
+whole robot state                      19% (-0.32)             13% (-0.43)

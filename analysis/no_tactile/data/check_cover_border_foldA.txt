@@ -1,0 +1,10 @@
+IMAGE COVER ACTIVE: border
+== act_N_foldA_cover_border: 17 heavy + 20 normal test episodes, max difference to official score 0.0008
+replaced by other class      heavy boxes: says heavy  normal boxes: says heavy
+nothing                                35% (-0.17)             30% (-0.18)
+arm joint 4                            35% (-0.13)             31% (-0.20)
+arm joint 6                            31% (-0.22)             33% (-0.13)
+finger joint 5                         35% (-0.16)             30% (-0.18)
+these three                            34% (-0.19)             33% (-0.15)
+whole robot state                      28% (-0.21)             31% (-0.13)
+visible image centre                   31% (-0.14)             31% (-0.20)

@@ -1,0 +1,12 @@
+== act_N_foldA  train=['heavy_dec19', 'normal_dec19_b']  n_obs=1  samples=1
+sanity: same decision as official eval on 100% of test episodes, max score diff 0.001
+  unchanged heavy_dec18     says heavy  29%  mean score -0.06
+  unchanged heavy_dec19     says heavy 100%  mean score +0.55
+  unchanged normal_dec19_a  says heavy  35%  mean score -0.02
+  unchanged normal_dec19_b  says heavy   0%  mean score -0.51
+rows = state + image centre from, columns = border from; share 'heavy' (mean score)
+                     heavy_dec18      heavy_dec19   normal_dec19_a   normal_dec19_b
+heavy_dec18          24% (-0.07)      95% (+0.50)      33% (+0.01)       0% (-0.39)
+heavy_dec19          77% (+0.08)     100% (+0.57)      62% (+0.19)       0% (-0.33)
+normal_dec19_a       21% (-0.10)      94% (+0.41)      30% (-0.07)       0% (-0.50)
+normal_dec19_b        5% (-0.16)      94% (+0.38)      30% (-0.09)       0% (-0.51)

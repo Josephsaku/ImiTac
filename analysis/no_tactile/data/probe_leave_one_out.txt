@@ -1,0 +1,9 @@
+input                                           heavy_dec18      heavy_dec19   normal_dec19_a   normal_dec19_b    mean
+full image                      2 train                100%               0%              85%             100%     71%
+full image                      3 train                 82%               0%              85%             100%     67%
+border covered                  2 train                 88%               0%              65%             100%     63%
+border covered                  3 train                 76%               0%              70%              95%     60%
+joint angles                    2 train                 53%              80%              85%              86%     76%
+joint angles                    3 train                 53%              80%              80%              71%     71%
+joint angles minus grasp pose   2 train                 53%              40%              90%              95%     70%
+joint angles minus grasp pose   3 train                 47%              15%              70%              76%     52%

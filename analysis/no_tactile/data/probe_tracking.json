@@ -1,0 +1,258 @@
+{
+ "gap|before lift (-20..-10)|foldA": [
+  1.0,
+  0.75
+ ],
+ "gap|before lift (-20..-10)|foldB": [
+  0.1,
+  0.9523809523809523
+ ],
+ "gap|just before (-10..0)|foldA": [
+  0.0,
+  0.9
+ ],
+ "gap|just before (-10..0)|foldB": [
+  0.1,
+  0.9047619047619048
+ ],
+ "gap|0..+15|foldA": [
+  0.0,
+  0.85
+ ],
+ "gap|0..+15|foldB": [
+  0.0,
+  1.0
+ ],
+ "gap|+5..+15|foldA": [
+  0.0,
+  0.8
+ ],
+ "gap|+5..+15|foldB": [
+  0.0,
+  1.0
+ ],
+ "gap|+15..+28|foldA": [
+  0.0,
+  0.9
+ ],
+ "gap|+15..+28|foldB": [
+  0.0,
+  1.0
+ ],
+ "gap change since before lift|just before (-10..0)|foldA": [
+  0.8823529411764706,
+  0.7
+ ],
+ "gap change since before lift|just before (-10..0)|foldB": [
+  0.45,
+  0.9523809523809523
+ ],
+ "gap change since before lift|0..+15|foldA": [
+  0.17647058823529413,
+  0.85
+ ],
+ "gap change since before lift|0..+15|foldB": [
+  0.0,
+  1.0
+ ],
+ "gap change since before lift|+5..+15|foldA": [
+  0.058823529411764705,
+  0.85
+ ],
+ "gap change since before lift|+5..+15|foldB": [
+  0.0,
+  1.0
+ ],
+ "gap change since before lift|+15..+28|foldA": [
+  0.0,
+  0.85
+ ],
+ "gap change since before lift|+15..+28|foldB": [
+  0.0,
+  1.0
+ ],
+ "gap without speed part|before lift (-20..-10)|foldA": [
+  1.0,
+  0.7
+ ],
+ "gap without speed part|before lift (-20..-10)|foldB": [
+  0.15,
+  0.9523809523809523
+ ],
+ "gap without speed part|just before (-10..0)|foldA": [
+  1.0,
+  0.95
+ ],
+ "gap without speed part|just before (-10..0)|foldB": [
+  0.3,
+  0.8571428571428572
+ ],
+ "gap without speed part|0..+15|foldA": [
+  0.9411764705882353,
+  0.9
+ ],
+ "gap without speed part|0..+15|foldB": [
+  0.0,
+  0.8571428571428572
+ ],
+ "gap without speed part|+5..+15|foldA": [
+  0.7058823529411765,
+  0.85
+ ],
+ "gap without speed part|+5..+15|foldB": [
+  0.0,
+  0.9047619047619048
+ ],
+ "gap without speed part|+15..+28|foldA": [
+  1.0,
+  0.95
+ ],
+ "gap without speed part|+15..+28|foldB": [
+  0.0,
+  0.9523809523809523
+ ],
+ "gap without speed, change since before lift|just before (-10..0)|foldA": [
+  0.9411764705882353,
+  0.8
+ ],
+ "gap without speed, change since before lift|just before (-10..0)|foldB": [
+  0.0,
+  0.9047619047619048
+ ],
+ "gap without speed, change since before lift|0..+15|foldA": [
+  0.8823529411764706,
+  0.8
+ ],
+ "gap without speed, change since before lift|0..+15|foldB": [
+  0.0,
+  0.9047619047619048
+ ],
+ "gap without speed, change since before lift|+5..+15|foldA": [
+  0.6470588235294118,
+  0.75
+ ],
+ "gap without speed, change since before lift|+5..+15|foldB": [
+  0.0,
+  0.9047619047619048
+ ],
+ "gap without speed, change since before lift|+15..+28|foldA": [
+  1.0,
+  0.85
+ ],
+ "gap without speed, change since before lift|+15..+28|foldB": [
+  0.0,
+  0.9523809523809523
+ ],
+ "speed|before lift (-20..-10)|foldA": [
+  0.47058823529411764,
+  0.85
+ ],
+ "speed|before lift (-20..-10)|foldB": [
+  0.35,
+  0.38095238095238093
+ ],
+ "speed|just before (-10..0)|foldA": [
+  0.0,
+  0.44999999999999996
+ ],
+ "speed|just before (-10..0)|foldB": [
+  0.2,
+  0.9047619047619048
+ ],
+ "speed|0..+15|foldA": [
+  0.0,
+  0.75
+ ],
+ "speed|0..+15|foldB": [
+  0.0,
+  0.9523809523809523
+ ],
+ "speed|+5..+15|foldA": [
+  0.11764705882352941,
+  0.8
+ ],
+ "speed|+5..+15|foldB": [
+  0.0,
+  0.8571428571428572
+ ],
+ "speed|+15..+28|foldA": [
+  0.6470588235294118,
+  0.75
+ ],
+ "speed|+15..+28|foldB": [
+  1.0,
+  0.9523809523809523
+ ],
+ "posture|before lift (-20..-10)|foldA": [
+  0.5882352941176471,
+  0.75
+ ],
+ "posture|before lift (-20..-10)|foldB": [
+  0.8,
+  0.9047619047619048
+ ],
+ "posture|just before (-10..0)|foldA": [
+  0.5882352941176471,
+  0.8
+ ],
+ "posture|just before (-10..0)|foldB": [
+  0.8,
+  0.8095238095238095
+ ],
+ "posture|0..+15|foldA": [
+  0.47058823529411764,
+  0.8
+ ],
+ "posture|0..+15|foldB": [
+  0.35,
+  0.9047619047619048
+ ],
+ "posture|+5..+15|foldA": [
+  0.5294117647058824,
+  0.8
+ ],
+ "posture|+5..+15|foldB": [
+  0.25,
+  0.9047619047619048
+ ],
+ "posture|+15..+28|foldA": [
+  0.5294117647058824,
+  0.85
+ ],
+ "posture|+15..+28|foldB": [
+  0.15,
+  0.9047619047619048
+ ],
+ "posture change since lift start|just before (-10..0)|foldA": [
+  0.058823529411764705,
+  0.4
+ ],
+ "posture change since lift start|just before (-10..0)|foldB": [
+  0.15,
+  0.9047619047619048
+ ],
+ "posture change since lift start|0..+15|foldA": [
+  0.0,
+  0.65
+ ],
+ "posture change since lift start|0..+15|foldB": [
+  0.0,
+  0.8095238095238095
+ ],
+ "posture change since lift start|+5..+15|foldA": [
+  0.0,
+  0.65
+ ],
+ "posture change since lift start|+5..+15|foldB": [
+  0.0,
+  0.8095238095238095
+ ],
+ "posture change since lift start|+15..+28|foldA": [
+  0.17647058823529413,
+  0.75
+ ],
+ "posture change since lift start|+15..+28|foldB": [
+  0.05,
+  0.8095238095238095
+ ]
+}

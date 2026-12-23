@@ -3,6 +3,7 @@
 (CSV + Markdown) including:
   - Wilson 95% confidence intervals per run
   - Pooled variant summary across both folds (78 episodes) with Wilson 95% CI
+    (n = unique episodes; training seeds are averaged, not counted as extra samples)
   - Exact two-sided McNemar test comparing paired T vs. N predictions at divergence_onset
   - Noise-floor flip rates for Diffusion Policy (same input, different seed).
 """
@@ -31,7 +32,7 @@ def fmt_float(v: Any, digits: int = 3) -> str:
     return f"{fv:.{digits}f}"
 
 
-def wilson_ci95(k: int, n: int, z: float = 1.959963984540054) -> tuple[float, float]:
+def wilson_ci95(k: float, n: int, z: float = 1.959963984540054) -> tuple[float, float]:
     if n <= 0:
         return (float("nan"), float("nan"))
     p = k / n
@@ -55,6 +56,8 @@ def mcnemar_exact(b: int, c: int) -> float:
 def mcnemar_pair(d_t: dict[str, Any], d_n: dict[str, Any], key: str = "correct_at_div_onset") -> dict[str, Any]:
     map_t = {int(r["episode_index"]): int(r[key]) for r in d_t["per_episode"]}
     map_n = {int(r["episode_index"]): int(r[key]) for r in d_n["per_episode"]}
+    if len(map_t) != len(d_t["per_episode"]) or len(map_n) != len(d_n["per_episode"]):
+        raise ValueError("McNemar needs one prediction per episode; got repeated episodes (multiple seeds?)")
     common = sorted(set(map_t) & set(map_n))
     b = sum(1 for e in common if map_t[e] == 1 and map_n[e] == 0)
     c = sum(1 for e in common if map_t[e] == 0 and map_n[e] == 1)
@@ -88,6 +91,8 @@ def main() -> None:
     rows = []
     for jp in json_paths:
         d = json.loads(jp.read_text(encoding="utf-8"))
+        if d["run_name"] in loaded:
+            raise ValueError(f"Duplicate run_name {d['run_name']!r} in {jp}; give each seed its own _s<seed> suffix")
         loaded[d["run_name"]] = d
         swap = d.get("swap_test") or {}
         swap_div = d.get("swap_test_at_divergence_onset") or {}
@@ -147,10 +152,12 @@ def main() -> None:
         k_br = sum(int(r["correct_at_branch"]) for r in eps)
         h_eps = [r for r in eps if int(r["label"]) == 1]
         n_eps = [r for r in eps if int(r["label"]) == 0]
-        lo_d, hi_d = wilson_ci95(k_div, n)
-        lo_b, hi_b = wilson_ci95(k_br, n)
+        # Seeds re-evaluate the same episodes, so the CI uses unique episodes as sample size.
+        n_unique = len({int(r["episode_index"]) for r in eps})
+        lo_d, hi_d = wilson_ci95(k_div / n * n_unique, n_unique)
+        lo_b, hi_b = wilson_ci95(k_br / n * n_unique, n_unique)
         pooled_variants[var] = {
-            "n": n, "k_div": k_div, "acc_div": k_div / n, "ci_div": (lo_d, hi_d),
+            "n": n, "n_unique": n_unique, "k_div": k_div, "acc_div": k_div / n, "ci_div": (lo_d, hi_d),
             "h_div": sum(int(r["correct_at_div_onset"]) for r in h_eps) / max(len(h_eps), 1),
             "n_div": sum(int(r["correct_at_div_onset"]) for r in n_eps) / max(len(n_eps), 1),
             "k_br": k_br, "acc_br": k_br / n, "ci_br": (lo_b, hi_b),
@@ -189,6 +196,11 @@ def main() -> None:
             "",
             "## Pooled Across Both Folds (78 Episodes per Variant)",
             "",
+            *([
+                "> **Note:** Multiple seeds per episode. `Correct / Total` counts all evaluations; the CIs use the number "
+                "of unique episodes. They do not cover seed or session variance.",
+                "",
+            ] if any(pv["n"] != pv["n_unique"] for pv in pooled_variants.values()) else []),
             "| Variant | Correct / Total | **Acc@Div [Wilson 95% CI]** | Heavy / Normal (@Div) | Acc@Br [Wilson 95% CI] |",
             "|---|---:|---|---:|---|",
         ])
@@ -220,7 +232,8 @@ def main() -> None:
                 f"| {mc['b_t_only']} / {mc['c_n_only']} | {mc['p_exact']:.4f} |"
             )
     for label, vt, vn in [("ACT_C vs ACT_N pooled", "act_C", "act_N"), ("ACT_C vs ACT_T pooled", "act_C", "act_T"), ("ACT pooled", "act_T", "act_N"), ("DP pooled", "dp_T", "dp_N")]:
-        if vt in pooled_variants and vn in pooled_variants:
+        # With several seeds, the pooled test is reported per seed in the table below instead.
+        if all(v in pooled_variants and pooled_variants[v]["n"] == pooled_variants[v]["n_unique"] for v in (vt, vn)):
             mc = mcnemar_pair(pooled_variants[vt]["eps_combined"], pooled_variants[vn]["eps_combined"])
             mc_lines.append(
                 f"| **{label}** | **{mc['n']}** | **{mc['t_acc']:.3f} vs {mc['n_acc']:.3f} ({(mc['t_acc']-mc['n_acc'])*100:+.1f} pp)** "
